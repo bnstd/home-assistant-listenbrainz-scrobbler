@@ -2,7 +2,7 @@
 
 DOMAIN = "listenbrainz_scrobbler"
 NAME = "ListenBrainz Scrobbler"
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 
 CONF_URL = "url"
 CONF_TOKEN = "token"

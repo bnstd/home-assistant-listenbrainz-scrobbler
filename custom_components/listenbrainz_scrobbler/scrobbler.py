@@ -34,7 +34,9 @@ from .const import (
     DEFAULT_SCROBBLE_PERCENT,
     DEFAULT_SCROBBLE_SECONDS,
     DEFAULT_STRIP_YEAR,
+    MIN_TRACK_SECONDS,
     RESTART_MIN_PLAYED,
+    RESTART_SLACK,
     SUBMIT_TIMEOUT,
     SUBMISSION_CLIENT,
     TICK_SECONDS,
@@ -351,7 +353,16 @@ class ListenBrainzScrobbler:
         else:
             await self._async_maybe_scrobble(track)
 
-        if not track.scrobbled:
+        if track.scrobbled:
+            return
+        if _too_short(track):
+            _LOGGER.debug(
+                "Not scrobbled '%s' by '%s': shorter than %ds",
+                track.title,
+                track.artist,
+                MIN_TRACK_SECONDS,
+            )
+        else:
             _LOGGER.debug(
                 "Not scrobbled '%s' by '%s': heard %.0fs of the %.0fs needed",
                 track.title,
@@ -364,7 +375,7 @@ class ListenBrainzScrobbler:
         """Seconds of listening that make a play count, or None if unknown."""
         if track.is_radio:
             return self._radio_min_seconds
-        if not track.duration:
+        if not track.duration or _too_short(track):
             return None
         return min(
             track.duration * self._scrobble_percent / 100,
@@ -513,15 +524,28 @@ def _current_position(state: State) -> float | None:
     return max(0.0, position)
 
 
+def _too_short(track: _Track) -> bool:
+    """Tracks shorter than MIN_TRACK_SECONDS are never scrobbled (station
+    breaks, jingles), the rule Last.fm and ListenBrainz clients follow."""
+    return (
+        not track.is_radio
+        and track.duration is not None
+        and track.duration < MIN_TRACK_SECONDS
+    )
+
+
 def _restarted(track: _Track, position: float | None) -> bool:
     """Return True when the same track has restarted from the beginning.
 
-    Needs RESTART_MIN_PLAYED seconds of counted play first: in a track's first
-    moments the position can still be the previous track's, and the real one
-    arriving is not a restart.
+    A player can keep the previous track's position for a while (a WiiM took
+    50s), so the real one arriving looks like a jump back. It only counts as a
+    restart if the position jumped back from could have been reached by the
+    play actually counted, and after RESTART_MIN_PLAYED seconds of it.
     """
     if position is None or track.last_position is None:
         return False
     if track.played < RESTART_MIN_PLAYED:
+        return False
+    if track.last_position > track.played + RESTART_SLACK:
         return False
     return position + 10 < track.last_position and track.last_position > 20
